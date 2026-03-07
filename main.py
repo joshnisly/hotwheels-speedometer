@@ -4,42 +4,62 @@ import collections
 
 # ALS-PT19 is an analog light sensor — connect its output to an ADC-capable pin.
 # GP26 = ADC0, GP27 = ADC1, GP28 = ADC2 are the ADC pins on the Pico.
-SENSOR_PIN = 26
+FIRST_SENSOR_PIN = 26
+SECOND_SENSOR_PIN = 27
 
-adc = machine.ADC(SENSOR_PIN)
+MAX_TIME_RANGE = 1000 * 1000
 
-# The Pico ADC returns a 16-bit value (0–65535) referenced to 3.3V.
-ADC_MAX = 65535
-VREF = 3.3
+SAMPLE_INTERVAL_MS = 30  # Sample every 100 ms
+TRIGGER_THRESHOLD = 2000
+SENSOR_DISTANCE_MM = 80
 
-SAMPLE_INTERVAL_MS = 100  # Sample every 100 ms
-TRIGGER_THRESHOLD = 1000
 
-last_trigger_us = None  # Time of last rising edge
-was_low = False
-sample_count = 0
+class Sensor:
+    def __init__(self, pin):
+        self.adc = machine.ADC(pin)
+        self.last_blocked = None
+        self.last_sample = None
 
-while True:
-    raw = adc.read_u16()
-    voltage = (raw / ADC_MAX) * VREF
+    def sample(self):
+        self.last_sample = self.adc.read_u16()
+        now = utime.ticks_ms()
+        if self.last_sample < TRIGGER_THRESHOLD:
+            if self.last_blocked is None:
+                self.last_blocked = now
 
-    sample_count += 1
-    if sample_count % 10 == 0:
-        print(f"raw={raw}  voltage={voltage:.4f}V")
+        if self.last_blocked is not None and now > self.last_blocked + MAX_TIME_RANGE:
+            self.last_blocked = None
 
-    now_low = raw < TRIGGER_THRESHOLD
-    if now_low != was_low:
-        print('Change!', was_low, now_low)
-        now_us = utime.ticks_us()
-        if now_low:
-            # Light blocked
-            if last_trigger_us:
-                elapsed_us = utime.ticks_diff(now_us, last_trigger_us) / 1000
-                print(f"raw={raw}  voltage={voltage:.4f}V  elapsed={elapsed_us}us since last trigger")
-            last_trigger_us = now_us
-    was_low = now_low
+def calc_mph(elapsed_us):
+    speed_m_s = (SENSOR_DISTANCE_MM / 1000.0) / (elapsed_us / 1_000_000.0)
+    return speed_m_s * 2.23694
 
-    if sample_count % 10 == 0:
-        print(f"raw={raw}  voltage={voltage:.4f}V")
 
-    utime.sleep_ms(SAMPLE_INTERVAL_MS)
+def main():
+    sample_count = 0
+    first = Sensor(FIRST_SENSOR_PIN)
+    second = Sensor(SECOND_SENSOR_PIN)
+
+    last_diff = None
+    while True:
+        sample_count += 1
+        if sample_count % 10 == 0:
+            print('Reading...', first.last_sample, second.last_sample)
+
+        first.sample()
+        second.sample()
+
+        if first.last_blocked and second.last_blocked and \
+                first.last_blocked < second.last_blocked:
+            this_diff = second.last_blocked - first.last_blocked
+            if this_diff and this_diff != last_diff:
+                print('Diff:', this_diff, calc_mph(this_diff))
+                last_diff = this_diff
+        else:
+            last_diff = None
+
+        utime.sleep_ms(SAMPLE_INTERVAL_MS)
+
+
+if __name__ == '__main__':
+    main()
