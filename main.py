@@ -9,7 +9,7 @@ SECOND_SENSOR_PIN = 27
 
 MAX_TIME_RANGE = 1000 * 1000
 
-SAMPLE_INTERVAL_MS = 30  # Sample every 100 ms
+SAMPLE_INTERVAL_MS = 10  # Sample every 100 ms
 TRIGGER_THRESHOLD = 2000
 SENSOR_DISTANCE_MM = 80
 
@@ -22,7 +22,7 @@ class Sensor:
 
     def sample(self):
         self.last_sample = self.adc.read_u16()
-        now = utime.ticks_ms()
+        now = utime.ticks_us()
         if self.last_sample < TRIGGER_THRESHOLD:
             if self.last_blocked is None:
                 self.last_blocked = now
@@ -43,7 +43,7 @@ def main():
     last_diff = None
     while True:
         sample_count += 1
-        if sample_count % 10 == 0:
+        if sample_count % 100 == 0:
             print('Reading...', first.last_sample, second.last_sample)
 
         first.sample()
